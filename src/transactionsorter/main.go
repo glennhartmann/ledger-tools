@@ -2,19 +2,26 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/glennhartmann/ledger-tools/src/transactionsorter/lib"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintf(os.Stderr, "wrong args\n")
-		os.Exit(1)
+	os.Exit(run(os.Args[1:], os.Stderr))
+}
+
+func run(args []string, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "Usage: transactionsorter <file>")
+		fmt.Fprintln(stderr, "Sort Ledger transactions by date in place.")
+		return 1
 	}
 
-	if err := lib.SortFile(os.Args[1]); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %+v\n", err)
-		os.Exit(1)
+	if err := lib.SortFile(args[0]); err != nil {
+		fmt.Fprintf(stderr, "transactionsorter: %v\n", err)
+		return 1
 	}
+	return 0
 }
