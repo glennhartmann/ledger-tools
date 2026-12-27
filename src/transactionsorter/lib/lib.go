@@ -2,16 +2,16 @@ package lib
 
 import (
 	"fmt"
-	"io/ioutil"
+	"os"
 	"sort"
 	"strings"
 	"time"
 )
 
 func SortFile(path string) error {
-	b, err := ioutil.ReadFile(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("ioutil.ReadFile: %v", err)
+		return fmt.Errorf("cannot read transactions: %w", err)
 	}
 
 	lines := strings.Split(string(b), "\n")
@@ -21,11 +21,11 @@ func SortFile(path string) error {
 
 	sortedLines, err := sortLines(lines)
 	if err != nil {
-		return fmt.Errorf("sortLines(): %v", err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 
-	if err := ioutil.WriteFile(path, []byte(strings.Join(sortedLines, "\n")), 0644); err != nil {
-		return fmt.Errorf("ioutil.WriteFile(): %v", err)
+	if err := os.WriteFile(path, []byte(strings.Join(sortedLines, "\n")), 0644); err != nil {
+		return fmt.Errorf("cannot write sorted transactions: %w", err)
 	}
 
 	return nil
@@ -48,7 +48,7 @@ func sortLines(lines []string) ([]string, error) {
 			var err error
 			curHunk, i, hunks, expectDate, err = expectDateFlow(line, curHunk, i, hunks)
 			if err != nil {
-				return nil, fmt.Errorf("expectDateFlow(): %v", err)
+				return nil, err
 			}
 			continue
 		}
@@ -75,7 +75,7 @@ func expectDateFlow(line string, curHunk hunk, i int, hunks []hunk) (hunk, int, 
 	} else {
 		date, err := getDate(line)
 		if err != nil {
-			return hunk{}, 0, nil, false, fmt.Errorf("line %d: getDate(): %v", i, err)
+			return hunk{}, 0, nil, false, fmt.Errorf("line %d: %w", i+1, err)
 		}
 
 		hunks = append(hunks, curHunk)
@@ -98,10 +98,13 @@ func startFirstHunk(line string) (curHunk hunk, linesUsed int) {
 func getDate(line string) (time.Time, error) {
 	i := strings.IndexAny(line, " \t")
 	if i < 0 {
-		return time.Time{}, fmt.Errorf("no whitespace found")
+		return time.Time{}, fmt.Errorf("expected a space or tab after the transaction date (YYYY/MM/DD)")
 	}
-	ds := line[:i]
-	return time.Parse("2006/01/02", ds)
+	date, err := time.Parse("2006/01/02", line[:i])
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid transaction date (expected YYYY/MM/DD): %w", err)
+	}
+	return date, nil
 }
 
 func flattenHunks(hunks []hunk, size int) []string {
