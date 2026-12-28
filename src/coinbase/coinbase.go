@@ -28,6 +28,7 @@ type Conn struct {
 }
 
 func (c *Conn) Fetch() ([]*priceutils.TimeSeriesItemWithSymbol, error) {
+	now := priceutils.StripTimezone(c.Now)
 	ret := make([]*priceutils.TimeSeriesItemWithSymbol, 0, len(c.Conf.Currencies))
 	for _, currency := range c.Conf.Currencies {
 		url := c.BaseURL + currency
@@ -57,7 +58,7 @@ func (c *Conn) Fetch() ([]*priceutils.TimeSeriesItemWithSymbol, error) {
 		if err := json.Unmarshal(responseBody, &parsedResponse); err != nil {
 			return nil, errors.Wrapf(err, "json.Unmarshal(%s response)", currency)
 		}
-		ret = append(ret, &priceutils.TimeSeriesItemWithSymbol{c.Now, currency, &parsedResponse.Data.Rates})
+		ret = append(ret, &priceutils.TimeSeriesItemWithSymbol{now, currency, &parsedResponse.Data.Rates})
 	}
 	sort.Sort(priceutils.TimeSeriesItemWithSymbolSorter{ret})
 	return ret, nil

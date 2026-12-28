@@ -175,6 +175,9 @@ func (c *ResolvedConn) Fetch() error {
 	}
 
 	sr = append(sr, sr4...)
+	for _, item := range sr {
+		item.Date = priceutils.StripTimezone(item.Date)
+	}
 	sort.Sort(priceutils.TimeSeriesItemWithSymbolSorter{sr})
 
 	sr = c.filterOutPreStartDate(sr)
@@ -193,16 +196,15 @@ func (c *ResolvedConn) outputAsLedger(sr []*priceutils.TimeSeriesItemWithSymbol)
 
 	maxCommodityLength := c.getMaxCommodityLength(sr)
 
-	blankDate := time.Time{}
-	lastDate := blankDate
+	lastDate := ""
 	for _, item := range sr {
-		if item.Date != lastDate && lastDate != blankDate {
+		date := item.Date.Format(pricedb.DateTimeFormat)
+		if date != lastDate && lastDate != "" {
 			fmt.Fprintf(f, "\n")
 		}
 		currency, display := c.getCurrencyAndDisplay(item)
-		// TODO: do I need to convert time zone? likely not...
-		fmt.Fprintf(f, "P %s %s%s%s%s\n", item.Date.Format(pricedb.DateTimeFormat), display, spaces(utf8.RuneCountInString(display), maxCommodityLength), currency, item.Data.GetLastPrice())
-		lastDate = item.Date
+		fmt.Fprintf(f, "P %s %s%s%s%s\n", date, display, spaces(utf8.RuneCountInString(display), maxCommodityLength), currency, item.Data.GetLastPrice())
+		lastDate = date
 	}
 	return nil
 }
