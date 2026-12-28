@@ -78,6 +78,7 @@ func (c *Conn) Fetch() ([]*priceutils.TimeSeriesItemWithSymbol, error) {
 		}
 	}
 
+	now := priceutils.StripTimezone(c.Now)
 	positionSymbols := makePositionSymbolsMap(c.Conf.PositionSymbols)
 	seenPositionSymbols := make(map[string]struct{}, len(positionSymbols))
 	for _, accountNumber := range c.AccountNumbers {
@@ -88,7 +89,7 @@ func (c *Conn) Fetch() ([]*priceutils.TimeSeriesItemWithSymbol, error) {
 		for _, position := range positions {
 			if _, ok := positionSymbols[position.Symbol]; ok {
 				seenPositionSymbols[position.Symbol] = struct{}{}
-				tsiws = append(tsiws, &priceutils.TimeSeriesItemWithSymbol{c.Now, position.Symbol, position})
+				tsiws = append(tsiws, &priceutils.TimeSeriesItemWithSymbol{now, position.Symbol, position})
 			}
 		}
 	}

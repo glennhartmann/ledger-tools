@@ -86,3 +86,14 @@ func (tsiwss TimeSeriesItemWithSymbolSorter) Swap(i, j int) {
 	tsiwss.TSIWS[i] = tsiwss.TSIWS[j]
 	tsiwss.TSIWS[j] = tmp
 }
+
+// StripTimezone returns t's wall-clock date and time truncated to whole seconds
+// in UTC. Naive timestamps parsed with time.Parse use UTC, so normalizing
+// timezone-aware timestamps (such as time.Now()) to wall-clock UTC keeps
+// sorting consistent with the formatted timestamps written to price.db.
+func StripTimezone(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Time{}
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+}
