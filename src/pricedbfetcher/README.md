@@ -4,6 +4,8 @@ For basic usage, run `./pricedbfetcher -help`.
 
 ## Supported Data Sources
 
+Each source is optional. Omit its section from the config or leave its symbol or currency lists empty to skip both credential files and requests for that source. For example, `{"coinbase":{"currencies":["BTC"]}}` fetches only BTC prices from Coinbase and needs no credentials. With no sources enabled, `pricedbfetcher` processes only the existing `price.db`.
+
 Like most APIs, these have query limits, so your queries may be rate-limited if you try to download too much at once. Check each one's official documentation for specifics.
 
 ### [Questrade](https://www.questrade.com/home)
@@ -11,9 +13,8 @@ Like most APIs, these have query limits, so your queries may be rate-limited if 
 You need an account to use this API, but you can use it to query full price history for many stocks, ETFs, etc - even ones you don't own.
 
 1. Follow [Questrade's instructions](https://www.questrade.com/api/documentation/getting-started) to "create an app" and generate an API key.
-2. Create a file on your computer with a comma-separated list of your account numbers (all on a signle line, no whitespace between them).
-3. Create another file with your API key in it (and nothing else).
-4. Use the `-questrade-account-numbers-file` and `-questrade-token-file` to let `pricedbfetcher` know where to find your files. Note that the token file will be overwritten.
+2. Put the API key in a file by itself and pass its path with `--questrade-token-file`. The token file will be overwritten.
+3. Only if you use `position_symbols`, put your account numbers on one line in a separate file, separated by commas without spaces. Pass its path with `--questrade-account-numbers-file`. Market prices alone don't require this file.
 
 We use the [markets/candles](https://www.questrade.com/api/documentation/rest-operations/market-calls/markets-candles-id) and [accounts/positions](https://www.questrade.com/api/documentation/rest-operations/account-calls/accounts-id-positions) API calls.
 
@@ -27,7 +28,7 @@ You'll need to sign up for Alpha Vantage, but it actually supports stocks, forei
 
 1. [Register for an API key](https://www.alphavantage.co/support/#api-key)
 2. Put your API key in a file (alone)
-3. Use the `-alphavantage-api-key-file` flag to tell `pricedbfetcher` about your file.
+3. Use the `--alphavantage-api-key-file` flag to tell `pricedbfetcher` about your file.
 
 API calls we may use (depending on which categories you want to use it for):
 * [TIME_SERIES_DAILY](https://www.alphavantage.co/documentation/#daily)
@@ -41,7 +42,7 @@ API calls we may use (depending on which categories you want to use it for):
 
 This is a JSON file described by the [pricedbfetcher/lib/lib.go](https://github.com/glennhartmann/ledger-tools/blob/master/src/pricedbfetcher/lib/lib.go) Config struct. The `start_date` field should be a date in YYYY-MM-DD format. Each section is described in more detail below.
 
-This file should be pointed to by the `-price-db-file` flag.
+Use `--config-file` for this JSON file and `--price-db-file` for the existing ledger price database.
 
 Example config:
 
@@ -57,7 +58,7 @@ Example config:
       "BTC",
       "ETH"
     ],
-    "stock_synbols": [
+    "stock_symbols": [
       "GOOG"
     ]
   },
@@ -93,7 +94,7 @@ Defined in [alphavantage/alphavantage.go](https://github.com/glennhartmann/ledge
 
 * `forex_symbols`: array of foreign currencies to track
 * `cryptocurrency_symbols`: array of crypto symbols to track
-* `stock_synbols`: array of stocks to track
+* `stock_symbols`: array of stocks to track
 
 #### questrade
 

@@ -66,11 +66,13 @@ func (c *Conn) Fetch() error {
 		}
 	}
 
-	alphavantageAPIKeyBytes, err := ioutil.ReadFile(c.AlphavantageAPIKeyFile)
-	if err != nil {
-		return errors.Wrapf(err, "ioutil.ReadFile(%s)", c.AlphavantageAPIKeyFile)
+	if rc.Conf.usesAlphaVantage() {
+		alphavantageAPIKeyBytes, err := ioutil.ReadFile(c.AlphavantageAPIKeyFile)
+		if err != nil {
+			return errors.Wrapf(err, "ioutil.ReadFile(%s)", c.AlphavantageAPIKeyFile)
+		}
+		rc.AlphavantageAPIKey = strings.TrimSpace(string(alphavantageAPIKeyBytes))
 	}
-	rc.AlphavantageAPIKey = strings.TrimSpace(string(alphavantageAPIKeyBytes))
 
 	priceDBData, err := pricedb.ReadPriceDB(c.PriceDBFile)
 	if err != nil {
@@ -87,9 +89,11 @@ func (c *Conn) Fetch() error {
 	rc.OutFileOpen = outFileOpen
 	rc.OutFileClose = outFileClose
 
-	rc.QuestradeAccountNumbers, err = readQuestradeAccountNumbers(c.QuestradeAccountNumbersFile)
-	if err != nil {
-		return errors.Wrapf(err, "readQuestradeAccountNumbers(%s)", c.QuestradeAccountNumbersFile)
+	if rc.Conf.needsQuestradeAccounts() {
+		rc.QuestradeAccountNumbers, err = readQuestradeAccountNumbers(c.QuestradeAccountNumbersFile)
+		if err != nil {
+			return errors.Wrapf(err, "readQuestradeAccountNumbers(%s)", c.QuestradeAccountNumbersFile)
+		}
 	}
 
 	return rc.Fetch()
@@ -101,6 +105,15 @@ type Config struct {
 	QuestradeConfig    *questrade.Config           `json:"questrade"`
 	CoinbaseConfig     *coinbase.Config            `json:"coinbase"`
 	Commodity          map[string]*CommodityConfig `json:"commodity"`
+}
+
+func (c *Config) usesAlphaVantage() bool {
+	a := c.AlphavantageConfig
+	return a != nil && (len(a.StockSymbols) > 0 || len(a.ForexSymbols) > 0 || len(a.CryptocurrencySymbols) > 0)
+}
+
+func (c *Config) needsQuestradeAccounts() bool {
+	return c.QuestradeConfig != nil && len(c.QuestradeConfig.PositionSymbols) > 0
 }
 
 type CommodityConfig struct {
@@ -127,58 +140,67 @@ type ResolvedConn struct {
 }
 
 func (c *ResolvedConn) Fetch() error {
-	alphavantageConn := &alphavantage.Conn{
-		Conf:            c.Conf.AlphavantageConfig,
-		BaseURL:         c.AlphavantageBaseURL,
-		APIKey:          c.AlphavantageAPIKey,
-		BackoffDuration: c.AlphavantageBackoffDuration,
-		BackoffRetry:    c.AlphavantageBackoffRetry,
-	}
-	r, err := alphavantageConn.Fetch()
-	if err != nil {
-		return errors.Wrap(err, "alphavantageConn.Fetch()")
-	}
-	sr, err := alphavantage.SortResponsesByDateThenBySymbol(r, c.CloseTime)
-	if err != nil {
-		return errors.Wrap(err, "alphavantage.SortResponsesByDateThenBySymbol()")
-	}
-
-	questradeConn := questrade.Conn{
-		Conf:           c.Conf.QuestradeConfig,
-		OAuthURLFmt:    c.QuestradeOAuthURLFmt,
-		TokenFile:      c.QuestradeTokenFile,
-		AccountNumbers: c.QuestradeAccountNumbers,
-		CloseTime:      c.CloseTime,
-		Now:            c.Now,
-		StartDate:      c.StartDate,
-	}
-	sr2, err := questradeConn.Fetch()
-	if err != nil {
-		return errors.Wrap(err, "questradeConn.Fetch()")
+	var sr []*priceutils.TimeSeriesItemWithSymbol
+	if c.Conf.usesAlphaVantage() {
+		alphavantageConn := &alphavantage.Conn{
+			Conf:            c.Conf.AlphavantageConfig,
+			BaseURL:         c.AlphavantageBaseURL,
+			APIKey:          c.AlphavantageAPIKey,
+			BackoffDuration: c.AlphavantageBackoffDuration,
+			BackoffRetry:    c.AlphavantageBackoffRetry,
+		}
+		r, err := alphavantageConn.Fetch()
+		if err != nil {
+			return errors.Wrap(err, "alphavantageConn.Fetch()")
+		}
+		sr, err = alphavantage.SortResponsesByDateThenBySymbol(r, c.CloseTime)
+		if err != nil {
+			return errors.Wrap(err, "alphavantage.SortResponsesByDateThenBySymbol()")
+		}
 	}
 
-	coinbaseConn := &coinbase.Conn{
-		Conf:    c.Conf.CoinbaseConfig,
-		BaseURL: c.CoinbaseBaseURL,
-		Now:     c.Now,
-	}
-	sr3, err := coinbaseConn.Fetch()
-	if err != nil {
-		return errors.Wrap(err, "coinbaseConn.Fetch()")
+	if q := c.Conf.QuestradeConfig; q != nil && (len(q.MarketSymbols) > 0 || len(q.PositionSymbols) > 0) {
+		questradeConn := questrade.Conn{
+			Conf:        q,
+			OAuthURLFmt: c.QuestradeOAuthURLFmt,
+			TokenFile:   c.QuestradeTokenFile,
+			CloseTime:   c.CloseTime,
+			Now:         c.Now,
+			StartDate:   c.StartDate,
+		}
+		if c.Conf.needsQuestradeAccounts() {
+			questradeConn.AccountNumbers = c.QuestradeAccountNumbers
+		}
+		prices, err := questradeConn.Fetch()
+		if err != nil {
+			return errors.Wrap(err, "questradeConn.Fetch()")
+		}
+		sr = append(sr, prices...)
 	}
 
-	sr = append(append(sr, sr2...), sr3...)
+	if cb := c.Conf.CoinbaseConfig; cb != nil && len(cb.Currencies) > 0 {
+		coinbaseConn := &coinbase.Conn{
+			Conf:    cb,
+			BaseURL: c.CoinbaseBaseURL,
+			Now:     c.Now,
+		}
+		prices, err := coinbaseConn.Fetch()
+		if err != nil {
+			return errors.Wrap(err, "coinbaseConn.Fetch()")
+		}
+		sr = append(sr, prices...)
+	}
 
-	sr4, err := pricedb.GetDedupedSortedTimeSeriesItemWithSymbol(c.PriceDBData, c.CloseTime, makeReverseSymbolMap(c.Conf.Commodity), sr)
+	existing, err := pricedb.GetDedupedSortedTimeSeriesItemWithSymbol(c.PriceDBData, c.CloseTime, makeReverseSymbolMap(c.Conf.Commodity), sr)
 	if err != nil {
 		return errors.Wrap(err, "pricedb.GetDedupedSortedTimeSeriesItemWithSymbol()")
 	}
 
-	sr = append(sr, sr4...)
+	sr = append(sr, existing...)
 	for _, item := range sr {
 		item.Date = priceutils.StripTimezone(item.Date)
 	}
-	sort.Sort(priceutils.TimeSeriesItemWithSymbolSorter{sr})
+	sort.Sort(priceutils.TimeSeriesItemWithSymbolSorter{TSIWS: sr})
 
 	sr = c.filterOutPreStartDate(sr)
 	if err := c.outputAsLedger(sr); err != nil {
