@@ -1,6 +1,7 @@
 package lib
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,97 @@ import (
 	"github.com/glennhartmann/ledger-tools/src/pricedb"
 	"github.com/glennhartmann/ledger-tools/src/questrade"
 )
+
+func TestConnFetchOptionalSources(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch {
+		case r.URL.Path == "/exchange-rates" && query.Get("currency") == "BTC":
+			fmt.Fprint(w, `{"data":{"currency":"BTC","rates":{"CAD":"35000.00"}}}`)
+		case r.URL.Path == "/query" && query.Get("symbol") == "ABC" && query.Get("apikey") == "test":
+			fmt.Fprint(w, `{"Meta Data":{"2. Symbol":"ABC"},"Time Series (Daily)":{"2021-05-23":{"4. close":"2.50"}}}`)
+		default:
+			t.Errorf("unexpected request to %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	const existing = "P 2021/05/22 22:45:00 OLD  $1.00\n"
+	for _, tc := range []struct {
+		name        string
+		config      string
+		withKey     bool
+		wantOutput  string
+		wantMissing string
+	}{
+		{name: "no services", config: `{}`, wantOutput: existing},
+		{name: "empty services", config: `{"alphavantage":{},"questrade":{"market_symbols":[]},"coinbase":null}`, wantOutput: existing},
+		{
+			name:       "Coinbase only",
+			config:     `{"coinbase":{"currencies":["BTC"]}}`,
+			wantOutput: existing + "\nP 2021/05/23 12:00:00 BTC  $35000.00\n",
+		},
+		{
+			name:       "Alpha Vantage only",
+			config:     `{"alphavantage":{"stock_symbols":["ABC"]}}`,
+			withKey:    true,
+			wantOutput: existing + "\nP 2021/05/23 22:45:00 ABC  $2.50\n",
+		},
+		{name: "stocks", config: `{"alphavantage":{"stock_symbols":["ABC"]}}`, wantMissing: "key"},
+		{name: "forex", config: `{"alphavantage":{"forex_symbols":["GBP"]}}`, wantMissing: "key"},
+		{name: "crypto", config: `{"alphavantage":{"cryptocurrency_symbols":["ETH"]}}`, wantMissing: "key"},
+		{name: "market prices need only a token", config: `{"questrade":{"market_symbols":["XBAL"]}}`, wantMissing: "token"},
+		{name: "positions need accounts", config: `{"questrade":{"position_symbols":["POS"]}}`, wantMissing: "accounts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c := &Conn{
+				ConfigFile:                  filepath.Join(dir, "config"),
+				PriceDBFile:                 filepath.Join(dir, "price.db"),
+				OutFile:                     filepath.Join(dir, "out"),
+				AlphavantageBaseURL:         server.URL + "/query",
+				AlphavantageBackoffRetry:    1,
+				AlphavantageAPIKeyFile:      filepath.Join(dir, "key"),
+				QuestradeTokenFile:          filepath.Join(dir, "token"),
+				QuestradeAccountNumbersFile: filepath.Join(dir, "accounts"),
+				CoinbaseBaseURL:             server.URL + "/exchange-rates?currency=",
+				CloseTime:                   pricedb.DefaultCloseTime,
+				Now:                         time.Date(2021, 5, 23, 12, 0, 0, 0, time.UTC),
+			}
+			if err := os.WriteFile(c.ConfigFile, []byte(tc.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(c.PriceDBFile, []byte(existing), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.withKey {
+				if err := os.WriteFile(c.AlphavantageAPIKeyFile, []byte("test"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			err := c.Fetch()
+			if tc.wantMissing != "" {
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) || pathErr.Path != filepath.Join(dir, tc.wantMissing) {
+					t.Fatalf("Fetch() = %v, want error reading %s", err, tc.wantMissing)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(c.OutFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.wantOutput {
+				t.Errorf("got %q, want %q", got, tc.wantOutput)
+			}
+		})
+	}
+}
 
 func TestResolvedConnFetch_SectionSortingWithTimezoneOffsets(t *testing.T) {
 	edt := time.FixedZone("EDT", -4*60*60)
