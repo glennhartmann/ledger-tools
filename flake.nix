@@ -12,7 +12,7 @@
           pname = "ledger-tools";
           version = "v0.5.0";
           src = builtins.path { path = ./.; name = "ledger-tools"; };
-          vendorHash = "sha256-HPcteUQizKNgBjxfSlMCVPjGlDOjX1KUhKllF0VQlUY=";
+          vendorHash = "sha256-PQcyNXmgv15B4r6TNwK1zXOBPASzFFpUwqmUfZ5DZog=";
         };
 
         ledger-tools-shell = pkgs.mkShell {
